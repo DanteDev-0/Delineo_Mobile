@@ -3,48 +3,26 @@ import {
   View,
   Text,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   Image,
   Alert,
   StatusBar,
   Modal,
+  ActivityIndicator,
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { SvgXml } from "react-native-svg";
 
 import { getArtifactById, deleteArtifact } from "../Api/artifactApi";
-
-// API bağlanana kadar ekranı doğrudan önizlemek için temsili veri
-const MOCK_ARTIFACT = {
-  id: 1,
-  inventoryCode: "TR-2026-014",
-  createdAt: "16.12.2026",
-  outerHeightMm: 198.2,
-  rimDiameterMm: 55.8,
-  maxBellyDiameterMm: 94.6,
-  baseDiameterMm: 48.6,
-  innerHeightMm: 185.0,
-  scale: "1:2",
-  svgContent: null, // Backend'den gelen <svg>...</svg> metni buraya düşecek
-  originalPhotoUrl: null,
-};
-
-function MetricTile({ label, value }) {
-  return (
-    <View className="flex-1 bg-[#161B22] border border-[#262C36] rounded-xl px-3.5 py-3">
-      <Text className="text-xs text-[#8B949E] mb-1.5">{label}</Text>
-      <Text className="text-base font-bold text-[#F3F4F6] font-mono">
-        {value}
-      </Text>
-    </View>
-  );
-}
+import ZoomableCanvas from "../Components/ZoomableCanvas";
+import ArtifactSvgCanvas from "../Components/ArtifactSvgCanvas";
+import ArtifactMeasuresGrid from "../Components/ArtifactMeasuresGrid";
 
 export default function ArtifactDetailScreen({ navigation, route }) {
-  // Detay ekranına başka ekrandan obje gönderilirse onu, yoksa mock veriyi kullan
   const [artifact, setArtifact] = useState(route?.params?.artifact || null);
+  const [loading, setLoading] = useState(!route?.params?.artifact);
   const [deleting, setDeleting] = useState(false);
 
   const [activeTab, setActiveTab] = useState("svg"); // "svg" | "photo"
@@ -52,17 +30,44 @@ export default function ArtifactDetailScreen({ navigation, route }) {
 
   const { width } = useWindowDimensions();
   const canvasWidth = width - 32; // px-4 (16 + 16)
-  const a4Height = canvasWidth * (297 / 210);
+  const a4Height = Math.round(canvasWidth * (297 / 210));
+  const fullA4Height = Math.round(width * (297 / 210));
 
   useEffect(() => {
-    const id = route?.params?.id;
-    if (!id) return;
-    if (artifact?.svgContent) return; // Liste ekranından SVG zaten geldiyse tekrar istek atma
+    const id = route?.params?.id ?? route?.params?.artifact?.id;
+    if (!id) {
+      setLoading(false);
+      return;
+    }
 
+    const hasDetails =
+      Boolean(artifact?.svgContent) &&
+      Boolean(artifact?.calculatedArtifactMeasures);
+    if (hasDetails) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
     getArtifactById(id)
       .then(setArtifact)
-      .catch((err) => Alert.alert("Hata", err.message));
+      .catch((err) => Alert.alert("Hata", err.message))
+      .finally(() => setLoading(false));
   }, [route?.params?.id]);
+
+  if (loading || !artifact) {
+    return (
+      <SafeAreaView className="flex-1 bg-[#0E1116] justify-center items-center">
+        <ActivityIndicator size="large" color="#DF754B" />
+        <Text className="text-xs text-[#8B949E] mt-3">Eser yükleniyor...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const scaleLabel =
+    artifact.calculatedArtifactMeasures?.scale ?? artifact.scale ?? "1:2";
+  const photoUri =
+    artifact.originalPhotoUrl || artifact.originalPhotoPath || null;
 
   const handleDelete = () => {
     if (!artifact?.id || deleting) return;
@@ -94,35 +99,6 @@ export default function ArtifactDetailScreen({ navigation, route }) {
     Alert.alert(
       actionName,
       "Bu özellik backend bağlantısından sonra eklenecek.",
-    );
-  };
-
-  const renderSvgCanvas = (targetWidth, targetHeight) => {
-    if (artifact.svgContent) {
-      return (
-        <SvgXml
-          xml={artifact.svgContent}
-          width={targetWidth}
-          height={targetHeight}
-        />
-      );
-    }
-
-    return (
-      <View
-        style={{ width: targetWidth, height: targetHeight }}
-        className="justify-center items-center p-6"
-      >
-        <View className="w-full h-full border border-gray-300 justify-center items-center">
-          <Ionicons name="document-text-outline" size={48} color="#9CA3AF" />
-          <Text className="text-sm font-semibold text-gray-500 mt-3">
-            A4 Teknik Çizim (SVG)
-          </Text>
-          <Text className="text-xs text-gray-400 font-mono mt-1">
-            {artifact.inventoryCode} • Ölçek {artifact.scale || "1:2"}
-          </Text>
-        </View>
-      </View>
     );
   };
 
@@ -210,97 +186,57 @@ export default function ArtifactDetailScreen({ navigation, route }) {
         </View>
 
         {/* Çizim / Orijinal Fotoğraf Tuvali */}
-        <View className="bg-white rounded-2xl overflow-hidden mb-6 relative">
-          {activeTab === "svg" ? (
-            renderSvgCanvas(canvasWidth, Math.min(a4Height, 440))
-          ) : artifact.originalPhotoUrl ? (
-            <Image
-              source={{ uri: artifact.originalPhotoUrl }}
-              style={{ width: canvasWidth, height: 380 }}
-              resizeMode="contain"
-              className="bg-[#161B22]"
-            />
-          ) : (
-            <View
-              style={{ width: canvasWidth, height: 380 }}
-              className="bg-[#161B22] justify-center items-center"
-            >
-              <Ionicons name="image-outline" size={44} color="#6E7681" />
-              <Text className="text-xs text-[#8B949E] mt-2">
-                Orijinal fotoğraf henüz yüklenmedi
+        <View className="rounded-2xl overflow-hidden border border-[#262C36] mb-6 bg-[#161B22]">
+          <Pressable
+            onPress={() => setIsFullScreen(true)}
+            className={activeTab === "svg" ? "bg-white" : "bg-[#161B22]"}
+          >
+            {activeTab === "svg" ? (
+              <ArtifactSvgCanvas
+                svgContent={artifact.svgContent}
+                inventoryCode={artifact.inventoryCode}
+                scaleLabel={scaleLabel}
+                width={canvasWidth}
+                height={a4Height}
+              />
+            ) : photoUri ? (
+              <Image
+                source={{ uri: photoUri }}
+                style={{ width: canvasWidth, height: 380 }}
+                resizeMode="contain"
+              />
+            ) : (
+              <View
+                style={{ width: canvasWidth, height: 380 }}
+                className="justify-center items-center"
+              >
+                <Ionicons name="image-outline" size={44} color="#6E7681" />
+                <Text className="text-xs text-[#8B949E] mt-2">
+                  Orijinal fotoğraf bulunamadı
+                </Text>
+              </View>
+            )}
+          </Pressable>
+
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setIsFullScreen(true)}
+            className="flex-row items-center justify-between px-4 py-2.5 bg-[#161B22] border-t border-[#262C36]"
+          >
+            <Text className="text-xs text-[#8B949E]">
+              Detaylı incelemek için dokun
+            </Text>
+            <View className="flex-row items-center gap-1.5">
+              <Ionicons name="scan-outline" size={14} color="#DF754B" />
+              <Text className="text-xs font-semibold text-[#F3F4F6]">
+                Tam Ekran / Yakınlaştır
               </Text>
             </View>
-          )}
-
-          {/* Sağ Alt: Yakınlaştır / Tam Ekran Butonu */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => setIsFullScreen(true)}
-            className="absolute bottom-3 right-3 flex-row items-center bg-[#232830]/95 px-3.5 py-2 rounded-full gap-1.5"
-          >
-            <Ionicons name="scan-outline" size={14} color="#F3F4F6" />
-            <Text className="text-xs font-semibold text-[#F3F4F6]">
-              Yakınlaştır / Tam Ekran
-            </Text>
           </TouchableOpacity>
         </View>
 
         {/* Hesaplanan Ölçüler */}
-        <Text className="text-base font-bold text-[#F3F4F6] mb-3">
-          Hesaplanan Ölçüler
-        </Text>
-
-        <View className="gap-3">
-          <View className="flex-row gap-3">
-            <MetricTile
-              label="Dış Yükseklik"
-              value={
-                artifact.outerHeightMm != null
-                  ? `${artifact.outerHeightMm} mm`
-                  : "-"
-              }
-            />
-            <MetricTile
-              label="Ağız Çapı"
-              value={
-                artifact.rimDiameterMm != null
-                  ? `${artifact.rimDiameterMm} mm`
-                  : "-"
-              }
-            />
-          </View>
-
-          <View className="flex-row gap-3">
-            <MetricTile
-              label="Maks. Gövde Çapı"
-              value={
-                artifact.maxBellyDiameterMm != null
-                  ? `${artifact.maxBellyDiameterMm} mm`
-                  : "-"
-              }
-            />
-            <MetricTile
-              label="Taban Çapı"
-              value={
-                artifact.baseDiameterMm != null
-                  ? `${artifact.baseDiameterMm} mm`
-                  : "-"
-              }
-            />
-          </View>
-
-          <View className="flex-row gap-3">
-            <MetricTile
-              label="İç Derinlik"
-              value={
-                artifact.innerHeightMm != null
-                  ? `${artifact.innerHeightMm} mm`
-                  : "-"
-              }
-            />
-            <MetricTile label="Ölçek" value={artifact.scale || "1:2"} />
-          </View>
-        </View>
+        <ArtifactMeasuresGrid artifact={artifact} scaleLabel={scaleLabel} />
       </ScrollView>
 
       {/* Sabit Alt Aksiyon Çubuğu */}
@@ -322,18 +258,26 @@ export default function ArtifactDetailScreen({ navigation, route }) {
         </TouchableOpacity>
       </View>
 
-      {/* Tam Ekran Önizleme Modalı */}
+      {/* Tam Ekran CAD Görüntüleyici */}
       <Modal
         visible={isFullScreen}
         animationType="fade"
         transparent={false}
         onRequestClose={() => setIsFullScreen(false)}
       >
-        <SafeAreaView className="flex-1 bg-[#0E1116]">
-          <View className="flex-row items-center justify-between px-4 py-3 border-b border-[#1D222B]">
-            <Text className="text-base font-bold text-[#F3F4F6] font-mono">
-              {artifact.inventoryCode}
-            </Text>
+        <SafeAreaView className="flex-1 bg-[#0B0E13]">
+          <View className="flex-row items-center justify-between px-4 py-2.5 bg-[#11161D] border-b border-[#1D222B]">
+            <View>
+              <Text className="text-sm font-bold text-[#F3F4F6] font-mono">
+                {artifact.inventoryCode}
+              </Text>
+              <Text className="text-[11px] text-[#8B949E]">
+                {activeTab === "svg"
+                  ? `Teknik Çizim • Ölçek ${scaleLabel}`
+                  : "Orijinal Fotoğraf"}
+              </Text>
+            </View>
+
             <TouchableOpacity
               onPress={() => setIsFullScreen(false)}
               className="w-9 h-9 rounded-xl bg-[#161B22] border border-[#262C36] justify-center items-center"
@@ -342,26 +286,29 @@ export default function ArtifactDetailScreen({ navigation, route }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
-            contentContainerStyle={{
-              flexGrow: 1,
-              justifyContent: "center",
-              alignItems: "center",
-              padding: 12,
-            }}
-          >
-            <View className="bg-white rounded-xl overflow-hidden">
-              {activeTab === "svg" ? (
-                renderSvgCanvas(width - 24, (width - 24) * (297 / 210))
-              ) : artifact.originalPhotoUrl ? (
+          <ZoomableCanvas
+            baseWidth={width}
+            baseHeight={
+              activeTab === "svg" ? fullA4Height : Math.round(width * 1.25)
+            }
+            renderContent={(w, h) =>
+              activeTab === "svg" ? (
+                <ArtifactSvgCanvas
+                  svgContent={artifact.svgContent}
+                  inventoryCode={artifact.inventoryCode}
+                  scaleLabel={scaleLabel}
+                  width={w}
+                  height={h}
+                />
+              ) : photoUri ? (
                 <Image
-                  source={{ uri: artifact.originalPhotoUrl }}
-                  style={{ width: width - 24, height: (width - 24) * 1.3 }}
+                  source={{ uri: photoUri }}
+                  style={{ width: w, height: h, backgroundColor: "#0B0E13" }}
                   resizeMode="contain"
                 />
-              ) : null}
-            </View>
-          </ScrollView>
+              ) : null
+            }
+          />
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
