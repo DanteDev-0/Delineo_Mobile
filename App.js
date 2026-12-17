@@ -15,6 +15,9 @@ import { JetBrainsMono_500Medium } from "@expo-google-fonts/jetbrains-mono";
 import HomeScreen from "./src/screens/HomeScreen";
 import CreateArtifactScreen from "./src/screens/CreateArtifactScreen";
 import ArtifactDetailScreen from "./src/screens/ArtifactDetailScreen";
+import { LogBox } from "react-native";
+
+LogBox.ignoreAllLogs(true);
 
 const Stack = createNativeStackNavigator();
 

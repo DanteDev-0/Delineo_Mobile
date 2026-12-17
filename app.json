@@ -26,10 +26,11 @@
       [
         "react-native-vision-camera",
         {
-          "cameraPermissionText": "Delineo seramik profili çıkarmak için kameraya erişmek istiyor.",
+          "cameraPermissionText": "Seramik profil çekimi için kamera erişimi gerekiyor.",
           "enableMicrophonePermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

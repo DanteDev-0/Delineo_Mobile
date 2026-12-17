@@ -53,6 +53,41 @@ export const normalizeArtifact = (raw) => {
   };
 };
 
+export function validateFrame(photoUri) {
+  return new Promise((resolve, reject) => {
+    const uri = photoUri.startsWith("file://")
+      ? photoUri
+      : `file://${photoUri}`;
+
+    const formData = new FormData();
+    formData.append("photo", {
+      uri,
+      name: "frame.jpg",
+      type: "image/jpeg",
+    });
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}/validate-frame`);
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          reject(new Error("Geçersiz JSON yanıtı"));
+        }
+      } else {
+        reject(
+          new Error(`validate-frame HTTP ${xhr.status}: ${xhr.responseText}`),
+        );
+      }
+    };
+
+    xhr.onerror = () => reject(new Error("validate-frame ağ hatası"));
+    xhr.send(formData);
+  });
+}
+
 async function parseResponse(response) {
   const text = await response.text();
   let data = null;
@@ -94,7 +129,7 @@ export async function getArtifactById(id) {
   return normalizeArtifact(data?.data || data);
 }
 
-export async function createArtifact(payload, photo) {
+export async function createArtifact(payload, photo, fieldOfView) {
   const formData = new FormData();
 
   const uri = photo.uri;
@@ -121,6 +156,9 @@ export async function createArtifact(payload, photo) {
   }
   formData.append("IsFlatBase", String(payload.isFlatBase));
 
+  if (fieldOfView != null) {
+    formData.append("FieldOfView", String(fieldOfView));
+  }
   // Content-Type header'ını ELLE VERME; fetch multipart boundary'yi kendi ekler
   const res = await fetch(API_URL, {
     method: "POST",

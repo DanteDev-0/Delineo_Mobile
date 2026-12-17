@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   Pressable,
   ScrollView,
-  Image,
   Alert,
   StatusBar,
   Modal,
@@ -16,6 +15,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getArtifactById, deleteArtifact } from "../Api/artifactApi";
+import {
+  exportArtifactSvg,
+  printArtifactA4,
+  shareArtifactPdf,
+} from "../utils/artifactExport";
 import ZoomableCanvas from "../Components/ZoomableCanvas";
 import ArtifactSvgCanvas from "../Components/ArtifactSvgCanvas";
 import ArtifactMeasuresGrid from "../Components/ArtifactMeasuresGrid";
@@ -24,8 +28,7 @@ export default function ArtifactDetailScreen({ navigation, route }) {
   const [artifact, setArtifact] = useState(route?.params?.artifact || null);
   const [loading, setLoading] = useState(!route?.params?.artifact);
   const [deleting, setDeleting] = useState(false);
-
-  const [activeTab, setActiveTab] = useState("svg"); // "svg" | "photo"
+  const [exporting, setExporting] = useState(null); // "svg" | "pdf" | "print" | null
   const [isFullScreen, setIsFullScreen] = useState(false);
 
   const { width } = useWindowDimensions();
@@ -66,8 +69,18 @@ export default function ArtifactDetailScreen({ navigation, route }) {
 
   const scaleLabel =
     artifact.calculatedArtifactMeasures?.scale ?? artifact.scale ?? "1:2";
-  const photoUri =
-    artifact.originalPhotoUrl || artifact.originalPhotoPath || null;
+
+  const runExport = async (type, action) => {
+    if (exporting) return;
+    try {
+      setExporting(type);
+      await action(artifact);
+    } catch (err) {
+      Alert.alert("İşlem Başarısız", err?.message || "Bir hata oluştu.");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const handleDelete = () => {
     if (!artifact?.id || deleting) return;
@@ -92,13 +105,6 @@ export default function ArtifactDetailScreen({ navigation, route }) {
           },
         },
       ],
-    );
-  };
-
-  const handleExportStub = (actionName) => {
-    Alert.alert(
-      actionName,
-      "Bu özellik backend bağlantısından sonra eklenecek.",
     );
   };
 
@@ -127,10 +133,15 @@ export default function ArtifactDetailScreen({ navigation, route }) {
         <View className="flex-row items-center gap-2.5">
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => handleExportStub("Paylaş")}
+            disabled={Boolean(exporting)}
+            onPress={() => runExport("pdf", shareArtifactPdf)}
             className="w-10 h-10 rounded-xl bg-[#161B22] border border-[#262C36] justify-center items-center"
           >
-            <Ionicons name="share-outline" size={19} color="#F3F4F6" />
+            {exporting === "pdf" ? (
+              <ActivityIndicator size="small" color="#F3F4F6" />
+            ) : (
+              <Ionicons name="share-outline" size={19} color="#F3F4F6" />
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -150,72 +161,16 @@ export default function ArtifactDetailScreen({ navigation, route }) {
         contentContainerStyle={{ paddingBottom: 28 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Segmented Control */}
-        <View className="flex-row bg-[#131820] border border-[#262C36] rounded-full p-1 mb-4">
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setActiveTab("svg")}
-            className={`flex-1 py-2.5 rounded-full items-center ${
-              activeTab === "svg" ? "bg-[#1E242D]" : "bg-transparent"
-            }`}
-          >
-            <Text
-              className={`text-xs font-semibold ${
-                activeTab === "svg" ? "text-[#F3F4F6]" : "text-[#8B949E]"
-              }`}
-            >
-              Teknik Çizim (SVG)
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setActiveTab("photo")}
-            className={`flex-1 py-2.5 rounded-full items-center ${
-              activeTab === "photo" ? "bg-[#1E242D]" : "bg-transparent"
-            }`}
-          >
-            <Text
-              className={`text-xs font-semibold ${
-                activeTab === "photo" ? "text-[#F3F4F6]" : "text-[#8B949E]"
-              }`}
-            >
-              Orijinal Fotoğraf
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Çizim / Orijinal Fotoğraf Tuvali */}
+        {/* Teknik Çizim (SVG) Tuvali */}
         <View className="rounded-2xl overflow-hidden border border-[#262C36] mb-6 bg-[#161B22]">
-          <Pressable
-            onPress={() => setIsFullScreen(true)}
-            className={activeTab === "svg" ? "bg-white" : "bg-[#161B22]"}
-          >
-            {activeTab === "svg" ? (
-              <ArtifactSvgCanvas
-                svgContent={artifact.svgContent}
-                inventoryCode={artifact.inventoryCode}
-                scaleLabel={scaleLabel}
-                width={canvasWidth}
-                height={a4Height}
-              />
-            ) : photoUri ? (
-              <Image
-                source={{ uri: photoUri }}
-                style={{ width: canvasWidth, height: 380 }}
-                resizeMode="contain"
-              />
-            ) : (
-              <View
-                style={{ width: canvasWidth, height: 380 }}
-                className="justify-center items-center"
-              >
-                <Ionicons name="image-outline" size={44} color="#6E7681" />
-                <Text className="text-xs text-[#8B949E] mt-2">
-                  Orijinal fotoğraf bulunamadı
-                </Text>
-              </View>
-            )}
+          <Pressable onPress={() => setIsFullScreen(true)} className="bg-white">
+            <ArtifactSvgCanvas
+              svgContent={artifact.svgContent}
+              inventoryCode={artifact.inventoryCode}
+              scaleLabel={scaleLabel}
+              width={canvasWidth}
+              height={a4Height}
+            />
           </Pressable>
 
           <TouchableOpacity
@@ -243,18 +198,38 @@ export default function ArtifactDetailScreen({ navigation, route }) {
       <View className="flex-row gap-3 px-4 pt-3 pb-4 border-t border-[#1D222B] bg-[#0E1116]">
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => handleExportStub("SVG İndir")}
-          className="flex-1 py-3.5 rounded-full border border-[#2B323D] bg-[#161B22] items-center justify-center"
+          disabled={Boolean(exporting)}
+          onPress={() => runExport("svg", exportArtifactSvg)}
+          className="flex-1 py-3.5 rounded-full border border-[#2B323D] bg-[#161B22] flex-row items-center justify-center gap-2"
         >
-          <Text className="text-sm font-bold text-[#F3F4F6]">SVG İndir</Text>
+          {exporting === "svg" ? (
+            <ActivityIndicator size="small" color="#F3F4F6" />
+          ) : (
+            <>
+              <Ionicons name="download-outline" size={17} color="#F3F4F6" />
+              <Text className="text-sm font-bold text-[#F3F4F6]">
+                SVG İndir
+              </Text>
+            </>
+          )}
         </TouchableOpacity>
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => handleExportStub("Paylaş / PDF")}
-          className="flex-1 py-3.5 rounded-full bg-[#DF754B] items-center justify-center"
+          disabled={Boolean(exporting)}
+          onPress={() => runExport("print", printArtifactA4)}
+          className="flex-1 py-3.5 rounded-full bg-[#DF754B] flex-row items-center justify-center gap-2"
         >
-          <Text className="text-sm font-bold text-[#0E1116]">Paylaş / PDF</Text>
+          {exporting === "print" ? (
+            <ActivityIndicator size="small" color="#0E1116" />
+          ) : (
+            <>
+              <Ionicons name="print-outline" size={17} color="#0E1116" />
+              <Text className="text-sm font-bold text-[#0E1116]">
+                Yazdır / PDF
+              </Text>
+            </>
+          )}
         </TouchableOpacity>
       </View>
 
@@ -272,9 +247,7 @@ export default function ArtifactDetailScreen({ navigation, route }) {
                 {artifact.inventoryCode}
               </Text>
               <Text className="text-[11px] text-[#8B949E]">
-                {activeTab === "svg"
-                  ? `Teknik Çizim • Ölçek ${scaleLabel}`
-                  : "Orijinal Fotoğraf"}
+                Teknik Çizim • Ölçek {scaleLabel}
               </Text>
             </View>
 
@@ -288,26 +261,16 @@ export default function ArtifactDetailScreen({ navigation, route }) {
 
           <ZoomableCanvas
             baseWidth={width}
-            baseHeight={
-              activeTab === "svg" ? fullA4Height : Math.round(width * 1.25)
-            }
-            renderContent={(w, h) =>
-              activeTab === "svg" ? (
-                <ArtifactSvgCanvas
-                  svgContent={artifact.svgContent}
-                  inventoryCode={artifact.inventoryCode}
-                  scaleLabel={scaleLabel}
-                  width={w}
-                  height={h}
-                />
-              ) : photoUri ? (
-                <Image
-                  source={{ uri: photoUri }}
-                  style={{ width: w, height: h, backgroundColor: "#0B0E13" }}
-                  resizeMode="contain"
-                />
-              ) : null
-            }
+            baseHeight={fullA4Height}
+            renderContent={(w, h) => (
+              <ArtifactSvgCanvas
+                svgContent={artifact.svgContent}
+                inventoryCode={artifact.inventoryCode}
+                scaleLabel={scaleLabel}
+                width={w}
+                height={h}
+              />
+            )}
           />
         </SafeAreaView>
       </Modal>
